@@ -1,109 +1,59 @@
 #include "cmd_options.h"
 #include "crypto_guard_ctx.h"
-#include <algorithm>
-#include <array>
+#include <fstream>
 #include <iostream>
-#include <openssl/evp.h>
-#include <print>
-#include <stdexcept>
-#include <string>
-
-struct AesCipherParams {
-    static const size_t KEY_SIZE = 32;             // AES-256 key size
-    static const size_t IV_SIZE = 16;              // AES block size (IV length)
-    const EVP_CIPHER *cipher = EVP_aes_256_cbc();  // Cipher algorithm
-
-    int encrypt;                              // 1 for encryption, 0 for decryption
-    std::array<unsigned char, KEY_SIZE> key;  // Encryption key
-    std::array<unsigned char, IV_SIZE> iv;    // Initialization vector
-};
-
-AesCipherParams CreateChiperParamsFromPassword(std::string_view password) {
-    AesCipherParams params;
-    constexpr std::array<unsigned char, 8> salt = {'1', '2', '3', '4', '5', '6', '7', '8'};
-
-    int result = EVP_BytesToKey(params.cipher, EVP_sha256(), salt.data(),
-                                reinterpret_cast<const unsigned char *>(password.data()), password.size(), 1,
-                                params.key.data(), params.iv.data());
-
-    if (result == 0) {
-        throw std::runtime_error{"Failed to create a key from password"};
-    }
-
-    return params;
-}
 
 int main(int argc, char *argv[]) {
+    CryptoGuard::ProgramOptions parser;
     try {
-        //
-        // OpenSSL пример использования:
-        //
-        std::string input = "01234567890123456789";
-        std::string output;
+        parser.Parse(argc, argv);
+    } catch (...) {
+        std::cerr << "There is something wrong with options..." << std::endl;
+        return 1;
+    }
 
-        OpenSSL_add_all_algorithms();
+    using COMMAND_TYPE = CryptoGuard::ProgramOptions::COMMAND_TYPE;
+    if (parser.GetCommand() == COMMAND_TYPE::HELP)
+        return 0;
 
-        auto params = CreateChiperParamsFromPassword("12341234");
-        params.encrypt = 1;
-        auto *ctx = EVP_CIPHER_CTX_new();
+    try {
+        std::ifstream inputFile(parser.GetInputFile(), std::ios::binary);
+        std::ofstream outputFile(parser.GetOutputFile(), std::ios::binary);
 
-        // Инициализируем cipher
-        EVP_CipherInit_ex(ctx, params.cipher, nullptr, params.key.data(), params.iv.data(), params.encrypt);
+        if (!inputFile.is_open())
+            throw std::runtime_error("Failed to open input file: " + parser.GetInputFile());
 
-        std::vector<unsigned char> outBuf(16 + EVP_MAX_BLOCK_LENGTH);
-        std::vector<unsigned char> inBuf(16);
-        int outLen;
-
-        // Обрабатываем первые N символов
-        std::copy(input.begin(), std::next(input.begin(), 16), inBuf.begin());
-        EVP_CipherUpdate(ctx, outBuf.data(), &outLen, inBuf.data(), static_cast<int>(16));
-        for (int i = 0; i < outLen; ++i) {
-            output.push_back(outBuf[i]);
-        }
-
-        // Обрабатываем оставшиеся символы
-        std::copy(std::next(input.begin(), 16), input.end(), inBuf.begin());
-        EVP_CipherUpdate(ctx, outBuf.data(), &outLen, inBuf.data(), static_cast<int>(input.size() - 16));
-        for (int i = 0; i < outLen; ++i) {
-            output.push_back(outBuf[i]);
-        }
-
-        // Заканчиваем работу с cipher
-        EVP_CipherFinal_ex(ctx, outBuf.data(), &outLen);
-        for (int i = 0; i < outLen; ++i) {
-            output.push_back(outBuf[i]);
-        }
-        EVP_CIPHER_CTX_free(ctx);
-        std::print("String encoded successfully. Result: '{}'\n\n", output);
-        EVP_cleanup();
-        //
-        // Конец примера
-        //
-
-        CryptoGuard::ProgramOptions options;
+        if (!outputFile.is_open())
+            throw std::runtime_error("Failed to open output file: " + parser.GetOutputFile());
 
         CryptoGuard::CryptoGuardCtx cryptoCtx;
 
-        using COMMAND_TYPE = CryptoGuard::ProgramOptions::COMMAND_TYPE;
-        switch (options.GetCommand()) {
-        case COMMAND_TYPE::ENCRYPT:
-            std::print("File encoded successfully\n");
+        switch (parser.GetCommand()) {
+        case COMMAND_TYPE::ENCRYPT: {
+            cryptoCtx.EncryptFile(inputFile, outputFile, parser.GetPassword());
+            std::cout << "File encrypted successfully: " << parser.GetOutputFile() << std::endl;
             break;
+        }
 
-        case COMMAND_TYPE::DECRYPT:
-            std::print("File decoded successfully\n");
+        case COMMAND_TYPE::DECRYPT: {
+            cryptoCtx.DecryptFile(inputFile, outputFile, parser.GetPassword());
+            std::cout << "File decrypted successfully: " << parser.GetOutputFile() << std::endl;
             break;
+        }
 
-        case COMMAND_TYPE::CHECKSUM:
-            std::print("Checksum: {}\n", "CHECKSUM_NOT_IMPLEMENTED");
+        case COMMAND_TYPE::CHECKSUM: {
+            std::string checksum = cryptoCtx.CalculateChecksum(inputFile);
+            outputFile << checksum;
+            std::cout << "Checksum in file: " << parser.GetOutputFile() << std::endl;
             break;
+        }
 
         default:
-            throw std::runtime_error{"Unsupported command"};
+            throw std::runtime_error("Unsupported command");
         }
 
     } catch (const std::exception &e) {
-        std::print(std::cerr, "Error: {}\n", e.what());
+        std::cerr << "Error: " << e.what() << std::endl;
         return 1;
     }
 
