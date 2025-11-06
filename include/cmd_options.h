@@ -1,21 +1,19 @@
 #pragma once
 
 #include <boost/program_options.hpp>
+#include <iostream>
 #include <string>
 #include <unordered_map>
 
 namespace CryptoGuard {
+namespace po = boost::program_options;
 
 class ProgramOptions {
 public:
     ProgramOptions();
     ~ProgramOptions();
 
-    enum class COMMAND_TYPE {
-        ENCRYPT,
-        DECRYPT,
-        CHECKSUM,
-    };
+    enum class COMMAND_TYPE { ENCRYPT, DECRYPT, CHECKSUM, HELP };
 
     void Parse(int argc, char *argv[]);
 
@@ -30,13 +28,13 @@ private:
         {"encrypt", ProgramOptions::COMMAND_TYPE::ENCRYPT},
         {"decrypt", ProgramOptions::COMMAND_TYPE::DECRYPT},
         {"checksum", ProgramOptions::COMMAND_TYPE::CHECKSUM},
-    };
+        {"help", ProgramOptions::COMMAND_TYPE::HELP}};
 
     std::string inputFile_;
     std::string outputFile_;
     std::string password_;
 
-    boost::program_options::options_description desc_;
+    po::options_description desc_;
 };
 
 }  // namespace CryptoGuard
